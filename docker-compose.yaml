@@ -1,6 +1,6 @@
 services:
   infinite-rails-server:
-    image: fabmich/infinite-rails-server:0.5.4
+    image: fabmich/infinite-rails-server:latest
     container_name: infinite-rails-server
     restart: unless-stopped
     ports:

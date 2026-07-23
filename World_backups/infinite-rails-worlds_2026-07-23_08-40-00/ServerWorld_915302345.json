@@ -1,0 +1,82 @@
+{
+  "WorldData": {
+    "WorldName": "ServerWorld",
+    "WorldID": 915302345,
+    "Seed": 183294776,
+    "IsCreative": false,
+    "WorldType": 0,
+    "GenerateStructures": true,
+    "WorldGeneratorSettings": {
+      "GenerateHills": true,
+      "GenerateWater": true,
+      "GenerateVegetation": true,
+      "GenerateAnimals": true,
+      "GenerateStructures": false,
+      "IsMenuWorld": false
+    },
+    "GameVersion": "0.5.4",
+    "BiomGenVersion": 4,
+    "DateCreated": "2026-07-23T08:30:09.424042+00:00",
+    "LastPlayed": "2026-07-23T08:30:09.424883+00:00",
+    "PortNetwork": 64888,
+    "PlayerDatas": {
+      "Server": {
+        "PlayerName": "Server",
+        "Position": {
+          "x": 64.0,
+          "y": 251.5,
+          "z": 64.0
+        },
+        "Rotation": {
+          "x": 0.0,
+          "y": 0.0,
+          "z": 0.0
+        },
+        "ShiftX": 0,
+        "ShiftY": 0,
+        "lastDisconnect": "0001-01-01T00:00:00",
+        "MoneyBalance": 50000,
+        "TrainInventory": {
+          "Locomotive_702_Diesel": 1,
+          "Passanger_Donnerbuchse": 2,
+          "Platform_Ptdo": 5,
+          "Hooper_Faccs": 2,
+          "Tank_Water_Zaes": 1
+        },
+        "DieselFuelStored": 50.0,
+        "Waypoints": [],
+        "FlashlightEnabled": false,
+        "FlyCamActive": false,
+        "FlyCamRelativePosition": {
+          "x": 0.0,
+          "y": 0.0,
+          "z": 0.0
+        },
+        "FlyCamAzimuthAngle": 0.0,
+        "FlyCamPolarAngle": 0.0
+      }
+    },
+    "TimeWeatherData": {
+      "HourTimeLine": 10.370326,
+      "UTC": 0,
+      "Longitude": 90.0,
+      "Latitude": 30.0,
+      "Date": "2000-01-01T00:00:00",
+      "DayDuration": 2,
+      "Weather": true,
+      "WeatherIndex": -1,
+      "FixedWeather": false,
+      "immedaiteChange": false
+    },
+    "AutoConnectAirpipe": false,
+    "PrefillAirpipe": false,
+    "FuelConsumptionMultiplier": 1.0,
+    "SignalsData": {},
+    "DetectorIDs": [],
+    "Loaded": true
+  },
+  "ChunkObjects": {},
+  "LastTrainEntityId": 0,
+  "TrainSets": [],
+  "GeneratedStructureIDs": []
+}
