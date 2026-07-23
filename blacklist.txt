@@ -1,0 +1,1 @@
+# Blacklist - add player names below, one per line. If no names are listed, the blacklist is not active.

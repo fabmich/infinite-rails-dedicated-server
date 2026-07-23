@@ -1,0 +1,43 @@
+services:
+  infinite-rails-server:
+    image: fabmich/infinite-rails-server:0.5.4
+    container_name: infinite-rails-server
+    restart: unless-stopped
+    ports:
+      - "64888:64888/udp"
+      - "64888:64888/tcp"
+      - "65002:65002/tcp"
+    volumes:
+      - ./Worlds:/server/InfiniteRailsServerLinux_Data/Worlds
+      - ./config.txt:/server/InfiniteRailsServerLinux_Data/config.txt
+      - ./whitelist.txt:/server/InfiniteRailsServerLinux_Data/whitelist.txt
+      - ./blacklist.txt:/server/InfiniteRailsServerLinux_Data/blacklist.txt
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/65002'"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+
+  infinite-rails-backup-job:
+    image: alpine:3.20
+    container_name: infinite-rails-backup-job
+    restart: unless-stopped
+    depends_on:
+      infinite-rails-server:
+        condition: service_healthy
+    working_dir: /app
+    environment:
+      TZ: Europe/Bratislava
+      BACKUP_CRON: "*/10 * * * *" # Every 10 minutes
+      MAX_COPIES: "12"
+    volumes:
+      - ./Worlds:/Worlds:ro
+      - ./World_backups:/backups
+      - ./backup.sh:/app/backup.sh:ro
+    command: >
+      sh -c '
+        apk add --no-cache supercronic &&
+        echo "$${BACKUP_CRON} /bin/sh /app/backup.sh" > /app/crontab &&
+        exec supercronic /app/crontab
+      '

@@ -1,0 +1,14 @@
+Worlds/
+World_backups/
+backup.sh
+docker-compose.yaml
+config.txt
+whitelist.txt
+blacklist.txt
+.git
+.gitignore
+.dockerignore
+
+# If world data also exists inside the server files, exclude that too
+InfiniteRailsServerLinux/Worlds/
+InfiniteRailsServerLinux/InfiniteRailsServerLinux_Data/Worlds/

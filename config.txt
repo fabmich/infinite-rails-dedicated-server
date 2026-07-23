@@ -1,0 +1,28 @@
+# Server Configuration
+# seed - leave -1 for random (applies only on first run)
+# port - server port (default: 64888)
+# animalsEnabled - generate animals (applies only on first run)
+# weatherEnabled - enable dynamic weather
+#
+# playerPermissions - list of player permission configs
+#   playerName: "Default" applies to all players unless overridden
+#   mode: "Normal" (full access), "Spectator" (no inventory/dashboard/build/destroy/commands), "Admin" (Normal + authoritative commands like timeset/save)
+#   flyModeEnabled: true/false
+#   canDriveTrains: true/false
+{
+  "seed": -1,
+  "port": 64888,
+  "autobackup": true,
+  "autbackupIntervalMinutes": 2,
+  "isCreativeMode": false,
+  "animalsEnabled": true,
+  "weatherEnabled": true,
+  "playerPermissions": [
+    {
+      "playerName": "Test123",
+      "mode": "Normal",
+      "flyModeEnabled": true,
+      "canDriveTrains": true
+    }
+  ]
+}
