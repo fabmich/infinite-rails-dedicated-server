@@ -29,7 +29,7 @@ services:
     working_dir: /app
     environment:
       TZ: Europe/Bratislava
-      BACKUP_CRON: "*/10 * * * *" # Every 10 minutes
+      BACKUP_CRON: "*/10 * * * *"
       MAX_COPIES: "12"
     volumes:
       - ./Worlds:/Worlds:ro

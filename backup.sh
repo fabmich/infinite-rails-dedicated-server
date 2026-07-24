@@ -22,8 +22,14 @@ fi
 
 mkdir -p "$target"
 cp -a "$SRC"/. "$target"/
+echo "[backup] created $target"
 
 cd "$DEST"
-ls -1dt infinite-rails-worlds_* 2>/dev/null | tail -n +$((MAX_COPIES + 1)) | xargs -r rm -rf
 
-echo "[backup] created $target"
+old_items="$(ls -1 | grep '^infinite-rails-worlds_' | sort -r | tail -n +$((MAX_COPIES + 1)) || true)"
+
+if [ -n "$old_items" ]; then
+  echo "[backup] deleting old backups:"
+  echo "$old_items"
+  echo "$old_items" | xargs -r rm -rf
+fi
