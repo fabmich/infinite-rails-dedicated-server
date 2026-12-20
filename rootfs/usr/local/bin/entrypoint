@@ -1,0 +1,264 @@
+#!/bin/bash
+# Installs/updates the server, runs it, makes the backups, and shuts it down cleanly.
+set -uo pipefail
+
+APP_ID=5484540
+SERVER_DIR=/server
+DATA_DIR=$SERVER_DIR/InfiniteRails_Data
+BINARY=$SERVER_DIR/InfiniteRails.x86_64
+MANIFEST=$SERVER_DIR/steamapps/appmanifest_$APP_ID.acf
+CONSOLE=/run/infinite-rails-console
+export HOME=/home/steam
+
+SERVER_PID=
+JOB_PID=
+STOPPING=false
+FAILED_BUILD=
+
+log() { echo "[docker] $*"; }
+die() { log "ERROR: $*"; exit 1; }
+as_steam() { exec gosu steam "$@"; }
+
+on_stop() {
+    log "stop requested"
+    STOPPING=true
+    [ -z "$JOB_PID" ] || kill "$JOB_PID" 2>/dev/null
+}
+trap on_stop TERM INT
+
+# Runs a command so that a stop signal is handled at once, not when the command ends.
+job() {
+    local rc
+    "$@" 3>&- &
+    JOB_PID=$!
+    wait "$JOB_PID"; rc=$?
+    JOB_PID=
+    return $rc
+}
+
+minutes() { # name value minimum
+    [[ $2 =~ ^[0-9]{1,6}$ ]] && (( 10#$2 >= $3 )) || die "$1 must be a whole number, $3 or more (got '$2')"
+}
+
+true_false() { # name value, empty = leave config.txt alone
+    [[ $2 =~ ^(true|false|)$ ]] || die "$1 must be true or false (got '$2')"
+}
+
+# ---- Steam -----------------------------------------------------------------
+
+manifest_value() { sed -n "s/^[[:space:]]*\"$1\"[[:space:]]*\"\([^\"]*\)\".*/\1/p" "$MANIFEST" 2>/dev/null | head -1; }
+installed_build() { [ -x "$BINARY" ] && manifest_value buildid; }
+
+# Build id of the public version on Steam -> $LATEST, empty when Steam can't be reached.
+fetch_latest_build() {
+    local out=/tmp/appinfo
+    LATEST=
+    rm -f "$HOME/Steam/appcache/appinfo.vdf" "$HOME/.local/share/Steam/appcache/appinfo.vdf"
+    job as_steam timeout 90 /opt/steamcmd/steamcmd.sh +login anonymous \
+        +app_info_update 1 +app_info_print "$APP_ID" +quit >"$out" 2>&1
+    LATEST=$(awk '/"branches"/ {b=1} b && /"public"/ {p=1} p && /"buildid"/ {gsub(/"/, "", $2); print $2; exit}' "$out")
+    [[ $LATEST =~ ^[0-9]+$ ]] || LATEST=
+}
+
+install_server() {
+    local try
+    for try in 1 2 3; do
+        log "downloading the server with SteamCMD (attempt $try of 3)"
+        : >/tmp/steamcmd.log
+        job as_steam /opt/steamcmd/steamcmd.sh +force_install_dir "$SERVER_DIR" \
+            +login anonymous +app_update "$APP_ID" validate +quit > >(tee /tmp/steamcmd.log) 2>&1
+        $STOPPING && exit 0
+        # SteamCMD's exit code is not reliable, the manifest is: 4 = fully installed
+        if [ -x "$BINARY" ] && [ "$(manifest_value StateFlags)" = 4 ]; then
+            log "installed build $(installed_build)"
+            return 0
+        fi
+        job sleep 10
+        $STOPPING && exit 0
+    done
+    return 1
+}
+
+install_or_update() {
+    local before
+    before=$(installed_build)
+    if [ -n "$before" ]; then
+        [ "$AUTO_UPDATE" = true ] || { log "AUTO_UPDATE is off, staying on build $before"; return; }
+        fetch_latest_build
+        $STOPPING && exit 0
+        [ -n "$LATEST" ] || { log "could not ask Steam for the latest version, starting build $before"; return; }
+        [ "$before" != "$LATEST" ] || { log "build $before is up to date"; return; }
+        log "update available: build $before -> $LATEST"
+    fi
+    if install_server; then
+        # Otherwise a build number that SteamCMD didn't take over would restart the server forever.
+        [ -z "$before" ] || [ "$(installed_build)" = "$LATEST" ] || FAILED_BUILD=$LATEST
+        # The new version may convert the worlds, so keep them as they were before it.
+        job backup pre-update || die "could not back up the worlds before the new version, not starting it"
+    elif [ -n "$before" ]; then
+        FAILED_BUILD=$LATEST
+        log "WARNING: the update failed, starting the version that is already here"
+    else
+        die "the server could not be downloaded"
+    fi
+}
+
+# ---- Server ----------------------------------------------------------------
+
+# Settings and worlds live in their own volumes; the server sees them through links.
+link_data() {
+    local name
+    for name in config.txt whitelist.txt blacklist.txt accounts.txt; do
+        # The server crashes on a link to a missing file. An empty list means "not used".
+        [ "$name" = config.txt ] || [ -e "/config/$name" ] || gosu steam touch "/config/$name" \
+            || die "cannot write to the config folder"
+        link "/config/$name" "$DATA_DIR/$name"
+    done
+    link /worlds "$DATA_DIR/Worlds"
+}
+link() {
+    if [ -e "$2" ] && [ ! -L "$2" ]; then
+        die "$2 is not a link to $1. Move what is in it to $1 and start again."
+    fi
+    gosu steam ln -sfn "$1" "$2" || die "could not link $2"
+}
+
+# Writes the settings that come from the environment into config.txt. autoUpdate is always
+# off: the container does the updates, the server's own updater would work against it.
+apply_settings() {
+    local cfg=/config/config.txt old new
+    if ! grep -qsvE '^[[:space:]]*(#|$)' "$cfg"; then
+        old='{}'
+    elif ! old=$(sed '/^[[:space:]]*#/d' "$cfg" | jq -e 'if type == "object" then . else error("not an object") end'); then
+        die "config.txt is not valid json (see the message above). The server would ignore your settings, so fix it first."
+    fi
+    new=$(jq --arg animals "$ANIMALS_ENABLED" --arg weather "$WEATHER_ENABLED" '
+        .autoUpdate = false
+        | if $animals != "" then .animalsEnabled = ($animals == "true") else . end
+        | if $weather != "" then .weatherEnabled = ($weather == "true") else . end' <<<"$old") \
+        || die "could not apply the settings to config.txt"
+    [ "$new" = "$old" ] || gosu steam tee "$cfg" <<<"$new" >/dev/null || die "cannot write $cfg"
+}
+
+# WORLD_FUEL_CONSUMPTION=2 -> /worldset fuelconsumption 2. These settings live in the world
+# file, so the running server has to be told. Empty = keep what the world has.
+world_settings() { # prints "name value" lines
+    local var name
+    for var in $(compgen -e WORLD_); do
+        [ -n "${!var}" ] || continue
+        [[ ${!var} =~ ^[A-Za-z0-9.]+$ ]] || die "$var has a value that can't be used: '${!var}'"
+        name=${var#WORLD_}; name=${name//_/}
+        echo "${name,,} ${!var}"
+    done
+}
+apply_world_settings() {
+    local setting
+    while read -r setting; do
+        echo "/worldset $setting" >&3
+    done < <(world_settings)
+}
+
+say() { echo "/say $*" >&3; }
+player_count() { curl -fs -m 3 "http://127.0.0.1:$(status-port)/status" | jq -r '.playerCount // 0' 2>/dev/null; }
+
+start_server() {
+    log "starting the server"
+    cd "$SERVER_DIR" || die "no $SERVER_DIR"
+    as_steam "$BINARY" -batchmode -nographics -logFile - <"$CONSOLE" 3>&- &
+    SERVER_PID=$!
+}
+
+stop_server() {
+    local i
+    log "saving the world and stopping the server"
+    echo "/exit" >&3
+    for ((i = 0; i < 90; i++)); do
+        kill -0 "$SERVER_PID" 2>/dev/null || break
+        [ "$i" != 60 ] || { log "no answer to /exit, sending SIGTERM"; kill "$SERVER_PID"; }
+        sleep 1
+    done
+    kill -9 "$SERVER_PID" 2>/dev/null && log "WARNING: the server had to be killed"
+    wait "$SERVER_PID"
+    SERVER_PID=
+}
+
+# Runs until the server ends (returns its exit code), or until it has to be stopped
+# for an update (returns 0 with RESTART=true).
+run_server() {
+    local next_backup next_check update_at='' settings_sent=false rc players
+    RESTART=false
+    start_server
+    next_backup=$((SECONDS + BACKUP_INTERVAL_MINUTES * 60))
+    next_check=$((SECONDS + UPDATE_CHECK_MINUTES * 60))
+
+    while kill -0 "$SERVER_PID" 2>/dev/null; do
+        job sleep 2
+        if $STOPPING; then stop_server; return 0; fi
+
+        if ! $settings_sent && healthcheck 2>/dev/null; then # the world is loaded
+            apply_world_settings
+            settings_sent=true
+        fi
+
+        if (( BACKUP_INTERVAL_MINUTES > 0 && SECONDS >= next_backup )); then
+            job backup auto || log "WARNING: backup failed"
+            next_backup=$((SECONDS + BACKUP_INTERVAL_MINUTES * 60))
+        fi
+
+        if [ -n "$update_at" ]; then
+            players=$(player_count)
+            if (( SECONDS >= update_at )) || [ "$players" = 0 ]; then
+                stop_server
+                RESTART=true
+                return 0
+            fi
+        elif [ "$AUTO_UPDATE" = true ] && (( SECONDS >= next_check )); then
+            fetch_latest_build
+            next_check=$((SECONDS + UPDATE_CHECK_MINUTES * 60))
+            if [ -n "$LATEST" ] && [ "$LATEST" != "$(installed_build)" ] && [ "$LATEST" != "$FAILED_BUILD" ]; then
+                log "new version on Steam: build $LATEST"
+                update_at=$((SECONDS + UPDATE_WARN_MINUTES * 60))
+                say "A new game version is out. The server restarts in $UPDATE_WARN_MINUTES min to update."
+            fi
+        fi
+    done
+    wait "$SERVER_PID"; rc=$?
+    SERVER_PID=
+    return $rc
+}
+
+# ---- Start -----------------------------------------------------------------
+
+[ "$(id -u)" = 0 ] || die "start the container as root, it switches to PUID:PGID by itself"
+if [ -e /server/InfiniteRailsServerLinux_Data ]; then
+    die "this image has a new folder layout and your docker-compose.yaml still mounts the old one.
+Your world is untouched. See 'Upgrading from the old image' in the README."
+fi
+minutes PUID "$PUID" 1
+minutes PGID "$PGID" 1
+minutes BACKUP_INTERVAL_MINUTES "$BACKUP_INTERVAL_MINUTES" 0
+minutes MAX_COPIES "$MAX_COPIES" 1
+minutes UPDATE_CHECK_MINUTES "$UPDATE_CHECK_MINUTES" 1
+minutes UPDATE_WARN_MINUTES "$UPDATE_WARN_MINUTES" 0
+true_false ANIMALS_ENABLED "$ANIMALS_ENABLED"
+true_false WEATHER_ENABLED "$WEATHER_ENABLED"
+world_settings >/dev/null || exit 1
+
+groupmod -o -g "$PGID" steam && usermod -o -u "$PUID" steam >/dev/null || die "could not switch to $PUID:$PGID"
+find /server /config /worlds /backups /opt/steamcmd /home/steam \
+    \( ! -uid "$PUID" -o ! -gid "$PGID" \) -exec chown -h "$PUID:$PGID" {} + || log "WARNING: could not take over all files"
+
+rm -f "$CONSOLE"
+mkfifo -m 600 "$CONSOLE"
+chown steam:steam "$CONSOLE"
+exec 3<>"$CONSOLE" # keeps the console open between commands
+
+while true; do
+    install_or_update
+    link_data
+    apply_settings
+    $STOPPING && exit 0
+    run_server; rc=$?
+    $STOPPING && { log "stopped"; exit 0; }
+    $RESTART || { log "the server ended with code $rc"; exit "$rc"; }
+done

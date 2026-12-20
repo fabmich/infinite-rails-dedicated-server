@@ -1,4 +1,3 @@
-/InfiniteRailsServerLinux
-/Worlds
-/Worlds_backups
-World_backups/
+/config/
+/worlds*/
+/world_backups/

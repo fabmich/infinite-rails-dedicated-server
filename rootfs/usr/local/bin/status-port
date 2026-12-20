@@ -1,0 +1,4 @@
+#!/bin/bash
+# Prints statusPort from config.txt (65002 unless changed).
+port=$(sed '/^[[:space:]]*#/d' /config/config.txt 2>/dev/null | jq -r '.statusPort // 65002' 2>/dev/null)
+echo "${port:-65002}"

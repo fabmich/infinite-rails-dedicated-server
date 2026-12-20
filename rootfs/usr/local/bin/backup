@@ -1,0 +1,49 @@
+#!/bin/bash
+# backup [auto|pre-update|manual] - packs /worlds into /backups.
+# Keeps the newest MAX_COPIES of "auto" and 5 of "pre-update". "manual" ones, and any
+# file this script did not make, are never deleted.
+set -uo pipefail
+
+[ "$(id -u)" != 0 ] || exec gosu steam "$0" "$@"
+
+kind=${1:-manual}
+case $kind in
+    auto)       prefix=infinite-rails-worlds ; keep=${MAX_COPIES:-12} ;;
+    pre-update) prefix=pre-update            ; keep=5 ;;
+    manual)     prefix=manual                ; keep= ;;
+    *) echo "usage: backup [auto|pre-update|manual]" >&2; exit 2 ;;
+esac
+
+shopt -s nullglob
+existing=(/backups/"$prefix"_*.tar.gz) # oldest first, the name is the date
+
+if [ -z "$(find /worlds -type f -print -quit)" ]; then
+    echo "[backup] no world yet, nothing to back up"
+    exit 0
+fi
+# An idle server must not push the useful copies out.
+if [ "$kind" = auto ] && (( ${#existing[@]} )) && [ -z "$(find /worlds -newer "${existing[-1]}" -print -quit)" ]; then
+    echo "[backup] nothing changed since the last backup"
+    exit 0
+fi
+
+target=/backups/${prefix}_$(date +%Y-%m-%d_%H-%M-%S).tar.gz
+started=$(mktemp) && trap 'rm -f "$started" "$target.part"' EXIT
+
+# Safe while the server runs: it swaps world files in whole and only appends to terrain.
+# tar returns 1 when a file grew meanwhile, which is fine; 2 is a real error.
+tar -czf "$target.part" --exclude='*.tmp' -C /worlds .
+rc=$?
+if (( rc > 1 )) || ! gzip -t "$target.part"; then
+    echo "[backup] FAILED" >&2
+    exit 1
+fi
+touch -r "$started" "$target.part" # so that a save made during the backup counts as newer
+mv "$target.part" "$target" || exit 1
+echo "[backup] created $(basename "$target") ($(du -h "$target" | cut -f1))"
+
+[ -n "$keep" ] || exit 0
+existing=(/backups/"$prefix"_*.tar.gz)
+for ((i = 0; i < ${#existing[@]} - keep; i++)); do
+    rm -f "${existing[i]}" && echo "[backup] deleted old $(basename "${existing[i]}")"
+done

@@ -1,0 +1,6 @@
+#!/bin/bash
+# console "/say Hello" - types a command into the server console. The answer is in the container log.
+[ $# -gt 0 ] || { echo 'usage: console "/command ..."' >&2; exit 2; }
+pgrep_server() { grep -qs InfiniteRails /proc/[0-9]*/comm; }
+pgrep_server || { echo "the server is not running" >&2; exit 1; }
+printf '%s\n' "$*" >/run/infinite-rails-console

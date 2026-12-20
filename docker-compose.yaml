@@ -1,43 +1,40 @@
 services:
   infinite-rails-server:
     image: fabmich/infinite-rails-server:latest
+    build: .
     container_name: infinite-rails-server
     restart: unless-stopped
+    stop_grace_period: 2m # time to save the world
     ports:
-      - "64888:64888/udp"
-      - "64888:64888/tcp"
-      - "65002:65002/tcp"
-    volumes:
-      - ./Worlds:/server/InfiniteRailsServerLinux_Data/Worlds
-      - ./config.txt:/server/InfiniteRailsServerLinux_Data/config.txt
-      - ./whitelist.txt:/server/InfiniteRailsServerLinux_Data/whitelist.txt
-      - ./blacklist.txt:/server/InfiniteRailsServerLinux_Data/blacklist.txt
-    healthcheck:
-      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/65002'"]
-      interval: 30s
-      timeout: 5s
-      retries: 5
-      start_period: 60s
-
-  infinite-rails-backup-job:
-    image: alpine:3.20
-    container_name: infinite-rails-backup-job
-    restart: unless-stopped
-    depends_on:
-      infinite-rails-server:
-        condition: service_healthy
-    working_dir: /app
+      - "64888:64888/udp" # game
+      - "65002:65002/tcp" # status page, used by the in-game server list
     environment:
-      TZ: Europe/Bratislava
-      BACKUP_CRON: "*/10 * * * *"
-      MAX_COPIES: "12"
+      TZ: Europe/Bratislava # your time zone
+      ANIMALS_ENABLED: "true" # only counts when the world is created
+      WEATHER_ENABLED: "true"
+      PUID: 1000 # owner of the files below, see `id`
+      PGID: 1000
+      AUTO_UPDATE: "true" # "false" = stay on the installed version
+      UPDATE_CHECK_MINUTES: 30 # how often to look for a new version
+      UPDATE_WARN_MINUTES: 5 # warning to players before an update restart
+      BACKUP_INTERVAL_MINUTES: 10 # 0 = no automatic backups
+      MAX_COPIES: 12
+      # World settings (the physics options of the single player menu). Empty = keep what the
+      # world has. A value is set again on every start and wins over /worldset in the game.
+      WORLD_CREATIVE: "" # "true" or "false", empty = isCreativeMode in config.txt
+      WORLD_AUTOCONNECT: "" # "true" or "false", normal: "false"
+      WORLD_PREFILL_AIR_PIPE: "" # "true" or "false", normal: "false"
+      WORLD_FUEL_CONSUMPTION: "" # "0.1" to "5", normal: "1"
+      WORLD_RIGIDIZE_ON_TRACK_END: "" # "true" or "false", normal: "true"
+      WORLD_RIGIDIZE_IN_CURVES: "" # "true" or "false", normal: "true"
+      WORLD_DERAIL_IN_TIGHT_CURVES: "" # "true" or "false", normal: "false"
+      WORLD_DERAIL_TOLERANCE: "" # "0.5" to "5", normal: "1" = real physics
+      WORLD_INFINITE_SOURCES: "" # "true" = coal and oil never run out, normal: "false"
     volumes:
-      - ./Worlds:/Worlds:ro
-      - ./World_backups:/backups
-      - ./backup.sh:/app/backup.sh:ro
-    command: >
-      sh -c '
-        apk add --no-cache supercronic &&
-        echo "$${BACKUP_CRON} /bin/sh /app/backup.sh" > /app/crontab &&
-        exec supercronic /app/crontab
-      '
+      - ./config:/config # config.txt, whitelist.txt, blacklist.txt, accounts.txt
+      - ./worlds:/worlds
+      - ./world_backups:/backups
+      - server-files:/server # the game itself, downloaded from Steam
+
+volumes:
+  server-files:

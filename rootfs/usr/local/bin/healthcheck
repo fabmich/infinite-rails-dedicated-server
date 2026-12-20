@@ -1,0 +1,5 @@
+#!/bin/bash
+# Healthy once the world is loaded; "players" is missing from the status page until then.
+# pipefail: jq reports success when curl got no answer at all.
+set -o pipefail
+curl -fs -m 4 "http://127.0.0.1:$(status-port)/status" | jq -e 'has("players")' >/dev/null
